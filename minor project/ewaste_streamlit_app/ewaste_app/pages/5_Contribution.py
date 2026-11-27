@@ -1,5 +1,3 @@
-"""Page 5 — Contribution & feedback."""
-
 import streamlit as st
 from shared.utils import init_page, nav_button, page_banner, render_footer
 
