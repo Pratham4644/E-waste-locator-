@@ -5,14 +5,16 @@ import sys
 import time
 from pathlib import Path
 
-import folium
 import requests
 import streamlit as st
-from folium.plugins import MarkerCluster
 from geopy.distance import geodesic
 from geopy.geocoders import Nominatim
 from PIL import Image
-from streamlit_folium import st_folium
+
+
+def current_user():
+    return st.session_state.get("user")
+
 APP_DIR = Path(__file__).resolve().parent.parent
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
@@ -22,7 +24,7 @@ OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 DEFAULT_MODEL_PATH = str(APP_DIR / "best.pt")
 
 CONDITIONS = ["Usable", "Better", "Trash"]
-ICONS = {"Usable": "✅", "Better": "🔧", "Trash": "♻️"}
+ICONS = {"Usable": "", "Better": "", "Trash": ""}
 MEANINGS = {
     "Usable": "Works fine — ready to reuse as-is.",
     "Better": "Repairable — has salvage value with some work.",
@@ -35,11 +37,24 @@ DEVICES = [
 # Multipage routes (do not use st.page_link on app.py — it causes KeyError)
 PAGE_ROUTES = {
     "Home": "app.py",
-    "Map Search": "pages/2_Map_Search.py",
+    "Login": "pages/1_Login.py",
+    "Live Map": "pages/2_Live_Map.py",
+    "Map Search": "pages/2_Live_Map.py",
     "ML Classifier": "pages/3_ML_Classifier.py",
     "About E-Waste": "pages/4_About_E-Waste.py",
     "Contribution": "pages/5_Contribution.py",
+    "Post E-Waste": "pages/6_Post_E_Waste.py",
 }
+
+ROLE_LABELS = {
+    "resident": "Citizen / Office",
+    "dealer": "Authorised Dealer",
+    "government": "Government Officer",
+}
+
+
+def role_label(role: str | None) -> str:
+    return ROLE_LABELS.get(role or "", "Guest")
 
 SEARCH_QUERIES = {
     "Recycling Center": [
@@ -65,108 +80,181 @@ def apply_styles():
     st.markdown(
         """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
-.stApp { background: linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%); }
+html, body, [class*="css"] { font-family: Arial, Helvetica, sans-serif; }
+.stApp { background: #e9edf2; }
+.stApp button { border-radius: 0 !important; }
 #MainMenu, footer { visibility: hidden; }
-.block-container { padding-top: 1rem; max-width: 1100px; }
+header[data-testid="stHeader"] { display: none !important; }
+[data-testid="stToolbar"], [data-testid="stDecoration"],
+[data-testid="stStatusWidget"], .stAppDeployButton,
+[data-testid="stLogo"], [data-testid="stSidebarNav"],
+[data-testid="stSidebarNavItems"],
+[data-testid="stHeaderActionElements"] { display: none !important; }
+.stMarkdown h1, .stMarkdown h2, .stMarkdown h3 {
+    font-family: Arial, Helvetica, sans-serif !important;
+    color: #1e3a5f !important;
+}
+.block-container { padding-top: 0.75rem; max-width: 1080px; }
 
 .page-hero {
-    background: #fff; border: 1px solid #e2e8f0; border-radius: 12px;
-    padding: 24px 28px; margin-bottom: 20px;
-    box-shadow: 0 1px 3px rgba(15,23,42,0.06);
+    background: #fff; border: 1px solid #b8c0cc; padding: 0; margin-bottom: 16px;
 }
-.page-hero h1 { font-size: 1.85rem; font-weight: 700; color: #0f172a; margin: 0 0 8px 0; }
-.page-hero h1 span { color: #0d9488; }
-.page-hero p { color: #64748b; font-size: 0.92rem; line-height: 1.6; margin: 0; }
+.page-hero .kicker {
+    background: #1e3a5f; color: #fff; font-size: 12px; margin: 0;
+    padding: 8px 14px; font-weight: 600;
+}
+.page-hero h1 {
+    font-size: 20px; font-weight: 700; color: #1e3a5f;
+    margin: 0; padding: 12px 14px 4px; border-bottom: 2px solid #c45c26;
+}
+.page-hero p {
+    color: #333; font-size: 13px; line-height: 1.5; margin: 0; padding: 8px 14px 12px;
+}
 
 .section-panel {
-    background: #fff; border: 1px solid #e2e8f0; border-radius: 12px;
-    padding: 20px 22px; margin-bottom: 18px;
-    box-shadow: 0 1px 3px rgba(15,23,42,0.05);
+    background: #fff; border: 1px solid #b8c0cc; padding: 14px 16px; margin-bottom: 14px;
 }
 .info-card {
-    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;
-    padding: 16px 18px; height: 100%;
+    background: #fff; border: 1px solid #b8c0cc; padding: 12px 14px; height: 100%;
 }
-.info-card h3 { font-size: 1rem; color: #0f172a; margin: 0 0 8px 0; }
-.info-card p { font-size: 0.85rem; color: #64748b; line-height: 1.55; margin: 0; }
+.info-card h3 { font-size: 14px; color: #1e3a5f; margin: 0 0 6px 0; }
+.info-card p { font-size: 13px; color: #333; line-height: 1.5; margin: 0; }
+
+.action-tile {
+    background: #fff; border: 1px solid #b8c0cc; padding: 0; min-height: 140px;
+}
+.action-tile h3 {
+    margin: 0; background: #1e3a5f; color: #fff; font-size: 14px;
+    font-weight: 700; padding: 8px 12px;
+}
+.action-tile p { margin: 0; color: #333; font-size: 13px; line-height: 1.45; padding: 10px 12px 12px; }
 
 .feature-card {
-    background: #fff; border: 1px solid #e2e8f0; border-radius: 12px;
-    padding: 20px; text-align: center; height: 100%;
-    transition: box-shadow 0.2s;
+    background: #fff; border: 1px solid #b8c0cc; padding: 14px; height: 100%;
 }
-.feature-card:hover { box-shadow: 0 4px 12px rgba(13,148,136,0.12); }
-.feature-icon { font-size: 2rem; margin-bottom: 8px; }
-.feature-title { font-weight: 700; color: #0f172a; font-size: 1rem; margin-bottom: 6px; }
-.feature-desc { font-size: 0.82rem; color: #64748b; line-height: 1.5; }
+.feature-title { font-weight: 700; color: #1e3a5f; font-size: 14px; margin-bottom: 6px; }
+.feature-desc { font-size: 13px; color: #333; line-height: 1.5; }
 
 .result-card, .recycle-card, .place-card, .empty-box {
-    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;
-    padding: 18px 20px; margin-top: 12px;
+    background: #fff; border: 1px solid #b8c0cc; padding: 14px 16px; margin-top: 10px;
 }
-.condition-usable { color: #059669; }
-.condition-better { color: #d97706; }
-.condition-trash { color: #dc2626; }
-.condition-title { font-size: 1.6rem; font-weight: 700; margin-bottom: 4px; }
+.condition-usable { color: #0b5a2a; }
+.condition-better { color: #8a4b00; }
+.condition-trash { color: #8b0000; }
+.condition-title { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
 .conf-label {
-    font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase;
-    color: #94a3b8; margin: 14px 0 8px;
+    font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase;
+    color: #555; margin: 12px 0 8px;
 }
-.bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.bar-name { width: 56px; font-size: 0.75rem; color: #64748b; font-weight: 500; }
-.bar-track { flex: 1; height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden; }
-.bar-fill-usable { height: 100%; background: #10b981; border-radius: 4px; }
-.bar-fill-better { height: 100%; background: #f59e0b; border-radius: 4px; }
-.bar-fill-trash { height: 100%; background: #ef4444; border-radius: 4px; }
-.bar-pct { width: 44px; text-align: right; font-size: 0.75rem; color: #64748b; }
-.divider { border: none; border-top: 1px solid #e2e8f0; margin: 14px 0; }
-.result-meta { font-size: 0.88rem; color: #64748b; }
+.bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.bar-name { width: 70px; font-size: 12px; color: #333; }
+.bar-track { flex: 1; height: 8px; background: #d9dee6; overflow: hidden; }
+.bar-fill-usable { height: 100%; background: #0b5a2a; }
+.bar-fill-better { height: 100%; background: #c45c26; }
+.bar-fill-trash { height: 100%; background: #8b0000; }
+.bar-pct { width: 44px; text-align: right; font-size: 12px; color: #333; }
+.divider { border: none; border-top: 1px solid #b8c0cc; margin: 12px 0; }
+.result-meta { font-size: 13px; color: #333; }
 .recycle-guidance {
-    background: #fef2f2; border-left: 3px solid #ef4444;
-    padding: 12px 14px; border-radius: 0 8px 8px 0;
-    font-size: 0.86rem; color: #475569; line-height: 1.55;
+    background: #f7f7f7; border-left: 3px solid #1e3a5f;
+    padding: 10px 12px; font-size: 13px; color: #333; line-height: 1.5;
 }
-.place-row { padding: 10px 0; border-bottom: 1px solid #e2e8f0; font-size: 0.85rem; color: #334155; }
+.place-row { padding: 8px 0; border-bottom: 1px solid #d9dee6; font-size: 13px; color: #333; }
 .place-row:last-child { border-bottom: none; }
-.place-meta { color: #94a3b8; font-size: 0.78rem; }
-.place-dist { color: #0d9488; font-weight: 700; }
+.place-meta { color: #555; font-size: 12px; }
+.place-dist { color: #1e3a5f; font-weight: 700; }
 .tag {
-    display: inline-block; background: #f1f5f9; border: 1px solid #e2e8f0;
-    border-radius: 6px; padding: 4px 9px; font-size: 0.68rem; color: #64748b; margin: 3px;
+    display: inline-block; background: #f0f2f5; border: 1px solid #b8c0cc;
+    padding: 2px 8px; font-size: 12px; color: #333; margin: 2px;
 }
 .stat-box {
-    background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%);
-    border-radius: 10px; padding: 16px; color: #fff; text-align: center;
+    background: #fff; border: 1px solid #b8c0cc; padding: 10px; text-align: left;
 }
-.stat-num { font-size: 1.5rem; font-weight: 700; }
-.stat-lbl { font-size: 0.72rem; opacity: 0.9; margin-top: 4px; }
+.stat-num { font-size: 22px; font-weight: 700; color: #1e3a5f; }
+.stat-lbl { font-size: 12px; color: #555; margin-top: 2px; }
 
-div[data-testid="stButton"] > button {
-    background: #0d9488 !important; color: #fff !important; border: none !important;
-    border-radius: 8px !important; font-weight: 600 !important;
+div[data-testid="stButton"] > button,
+button[kind="primary"], button[kind="secondary"],
+.stFormSubmitButton button {
+    background: #1e3a5f !important; color: #fff !important;
+    border: 1px solid #162d4a !important; border-radius: 0 !important;
+    font-weight: 600 !important; min-height: 34px !important; font-size: 13px !important;
+    font-family: Arial, Helvetica, sans-serif !important; box-shadow: none !important;
 }
-div[data-testid="stButton"] > button:hover { background: #0f766e !important; }
-[data-testid="stSidebar"] { background: #fff !important; border-right: 1px solid #e2e8f0 !important; }
-[data-testid="stImage"] img { border-radius: 10px; border: 1px solid #e2e8f0; }
+div[data-testid="stButton"] > button:hover { background: #162d4a !important; }
+[data-testid="stSidebar"] {
+    background: #f3f4f6 !important; border-right: 1px solid #b8c0cc !important;
+}
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p,
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h3,
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {
+    color: #222 !important;
+}
+[data-testid="stSidebar"] div[data-testid="stButton"] > button {
+    background: #fff !important; color: #1e3a5f !important;
+    border: 1px solid #b8c0cc !important; border-radius: 0 !important;
+    text-align: left !important; justify-content: flex-start !important;
+    font-weight: 400 !important; min-height: 32px !important;
+}
+[data-testid="stSidebar"] div[data-testid="stButton"] > button:hover {
+    background: #1e3a5f !important; color: #fff !important;
+}
+.sb-brand { border: 1px solid #1e3a5f; margin-bottom: 12px; }
+.sb-brand-bar {
+    background: #1e3a5f; color: #fff; font-size: 12px; font-weight: 700;
+    letter-spacing: 0.04em; padding: 8px 10px;
+}
+.sb-brand-sub { font-size: 12px; color: #333; padding: 6px 10px; background: #fff; }
+[data-testid="stTextInput"] input, [data-testid="stNumberInput"] input,
+[data-testid="stTextArea"] textarea, [data-baseweb="select"] > div {
+    border-radius: 0 !important; font-family: Arial, Helvetica, sans-serif !important;
+}
+button[data-baseweb="tab"] {
+    border-radius: 0 !important; font-family: Arial, Helvetica, sans-serif !important;
+    font-size: 13px !important;
+}
+[data-testid="stAlert"] { border-radius: 0 !important; }
+[data-testid="stImage"] img { border: 1px solid #b8c0cc; }
 
 .site-footer {
-    text-align: center; padding: 20px; margin-top: 28px;
-    font-size: 0.78rem; color: #94a3b8;
-    border-top: 1px solid #e2e8f0;
+    text-align: left; padding: 12px 0; margin-top: 24px;
+    font-size: 12px; color: #555; border-top: 1px solid #b8c0cc;
 }
+.badge {
+    display: inline-block; padding: 2px 8px; font-size: 11px; font-weight: 700;
+    text-transform: uppercase; border: 1px solid #b8c0cc;
+}
+.badge-available { background: #e8f0e8; color: #0b5a2a; border-color: #0b5a2a; }
+.badge-claimed { background: #f7eee6; color: #8a4b00; border-color: #c45c26; }
+.badge-collected { background: #eee; color: #333; }
+.role-chip {
+    display: inline-block; border: 1px solid #1e3a5f; color: #1e3a5f;
+    padding: 2px 8px; font-size: 11px; font-weight: 700;
+}
+.listing-card {
+    background: #fff; border: 1px solid #b8c0cc; padding: 10px 12px; margin-bottom: 8px;
+}
+.listing-card h4 { margin: 0 0 4px; color: #1e3a5f; font-size: 14px; }
+.muted { color: #555; font-size: 13px; line-height: 1.45; }
+.demo-box {
+    background: #fff; border: 1px solid #b8c0cc; padding: 10px 12px; font-size: 13px; color: #333;
+}
+.step-num {
+    display: inline-block; min-width: 18px; font-weight: 700; color: #1e3a5f; margin-right: 6px;
+}
+.help-line { font-size: 12px; color: #555; margin-top: 10px; }
 </style>
         """,
         unsafe_allow_html=True,
     )
 
 
-def page_banner(title: str, subtitle: str, icon: str = "♻"):
+def page_banner(title: str, subtitle: str, icon: str = ""):
     st.markdown(
         f"""
         <div class="page-hero">
-            <h1>{icon} {title}</h1>
+            <p class="kicker">Municipal E-Waste Collection Portal</p>
+            <h1>{title}</h1>
             <p>{subtitle}</p>
         </div>
         """,
@@ -178,8 +266,8 @@ def render_footer():
     st.markdown(
         """
         <div class="site-footer">
-            Smart E-Waste Guide · Minor Engineering Project ·
-            YOLOv8 + OpenStreetMap · No login required
+            E-Waste Collection Portal · For municipal bodies, authorised dealers and citizens ·
+            Helpline: contact your local municipal e-waste cell
         </div>
         """,
         unsafe_allow_html=True,
@@ -198,6 +286,14 @@ def init_session_state():
         "conf": None,
         "last_upload_id": None,
         "feedbacks": [],
+        "user": None,
+        "pin_lat": 18.5204,
+        "pin_lon": 73.8567,
+        "dealer_lat": None,
+        "dealer_lon": None,
+        "selected_listing_id": None,
+        "route_info": None,
+        "post_items": [{"category": "Mobiles", "description": "", "quantity": 1, "weight_kg": 0.5}],
     }
     for key, val in defaults.items():
         if key not in st.session_state:
@@ -218,36 +314,41 @@ def nav_button(label: str, page_name: str, key=None):
 
 
 def render_sidebar():
-    """Sidebar: status, navigation (users upload images on ML page — not model files)."""
+    """Simple sidebar for field staff, dealers, and officers."""
     with st.sidebar:
-        st.markdown("### ♻ E-Waste Guide")
-        path = get_model_path()
-        if path:
-            st.success("AI model ready")
+        st.markdown(
+            """<div class="sb-brand">
+            <div class="sb-brand-bar">E-WASTE COLLECTION PORTAL</div>
+            <div class="sb-brand-sub">Municipal pickup desk</div>
+            </div>""",
+            unsafe_allow_html=True,
+        )
+        user = current_user()
+        if user:
+            st.markdown(
+                f"**{user['name']}**  \n<span class='role-chip'>{role_label(user['role'])}</span>",
+                unsafe_allow_html=True,
+            )
+            if st.button("Log out", key="sidebar_logout", use_container_width=True):
+                st.session_state["user"] = None
+                st.rerun()
         else:
-            st.error("AI model not installed")
+            if st.button("Login / Register", key="sidebar_login", use_container_width=True):
+                go_to_page("Login")
 
-        st.info(
-            "📷 To classify a device, open **ML Classifier** and upload your "
-            "**photo** (JPG, PNG, JPEG) — not here in the sidebar."
+        st.markdown("**Open a page**")
+        nav_button("Home", "Home", key="sb_home")
+        role = (user or {}).get("role")
+        if role not in ("dealer", "government"):
+            nav_button("Give e-waste", "Post E-Waste", key="sb_post")
+        nav_button("City pickup map", "Live Map", key="sb_map")
+        nav_button("Check a device", "ML Classifier", key="sb_ml")
+        nav_button("Help & awareness", "About E-Waste", key="sb_about")
+
+        st.markdown(
+            '<p class="help-line">Need help? Ask your municipal e-waste cell or authorised dealer.</p>',
+            unsafe_allow_html=True,
         )
-        if st.button("→ Go to ML Classifier", key="sidebar_go_ml", use_container_width=True):
-            go_to_page("ML Classifier")
-
-        st.divider()
-        st.markdown("**Navigate**")
-        st.caption("Or use the page list above in this sidebar.")
-        page_choice = st.selectbox(
-            "Go to page",
-            list(PAGE_ROUTES.keys()),
-            key="sidebar_nav_select",
-            label_visibility="collapsed",
-        )
-        if st.button("Go →", key="sidebar_nav_go", use_container_width=True):
-            go_to_page(page_choice)
-
-        st.divider()
-        st.caption("Map data: OpenStreetMap")
 
     return get_model_path()
 
@@ -263,6 +364,9 @@ def get_model_path():
 
 def init_page():
     """Call at top of every page."""
+    from shared.db import init_db
+
+    init_db()
     init_session_state()
     apply_styles()
     return render_sidebar()
@@ -420,121 +524,27 @@ def find_real_nearby_centers(location_query: str, search_type: str, radius_km: i
     return geo, ranked, None
 
 
-def build_results_map(user_coords, places):
-    user_lat, user_lon = user_coords
-    zoom = 13 if places and places[0]["distance_km"] < 5 else 11
-    fmap = folium.Map(location=[user_lat, user_lon], zoom_start=zoom, tiles="OpenStreetMap")
-    folium.Marker(
-        [user_lat, user_lon], popup="Your location", tooltip="You are here",
-        icon=folium.Icon(color="blue", icon="info-sign"),
-    ).add_to(fmap)
-    cluster = MarkerCluster().add_to(fmap)
-    for i, p in enumerate(places):
-        folium.Marker(
-            [p["lat"], p["lon"]],
-            popup=folium.Popup(
-                f"<b>{p['name']}</b><br>{p.get('address','')}<br>{p['distance_km']:.2f} km",
-                max_width=280,
-            ),
-            tooltip=f"{p['name']} ({p['distance_km']:.1f} km)",
-            icon=folium.Icon(color="green" if i == 0 else "lightgray", icon="leaf"),
-        ).add_to(cluster)
-    if places:
-        n = places[0]
-        folium.PolyLine(
-            [[user_lat, user_lon], [n["lat"], n["lon"]]],
-            color="#0d9488", weight=4, opacity=0.85, dash_array="8",
-        ).add_to(fmap)
-    return fmap
-
-
-def render_map_search_page():
-    c1, c2, c3 = st.columns([2, 1, 1])
-    with c1:
-        location_query = st.text_input(
-            "Your city or area",
-            value=st.session_state.get("map_query", "Pune, Maharashtra, India"),
-            placeholder="e.g. Pune, Mumbai, Delhi",
-        )
-    with c2:
-        search_type = st.selectbox("Search for", ["All", "Recycling Center", "Scrap Dealer"])
-    with c3:
-        radius_km = st.slider("Radius (km)", 5, 50, 25)
-
-    if st.button("🔎 Search Nearest Centers", type="primary", use_container_width=True):
-        if not location_query.strip():
-            st.warning("Please enter a city or area first.")
-        else:
-            st.session_state["map_query"] = location_query.strip()
-            with st.spinner("Searching OpenStreetMap… (may take 15–30 seconds)"):
-                geo, places, err = find_real_nearby_centers(
-                    location_query.strip(), search_type, radius_km
-                )
-            st.session_state["map_geo"] = geo
-            st.session_state["map_places"] = places
-            st.session_state["map_error"] = err
-
-    geo = st.session_state.get("map_geo")
-    places = st.session_state.get("map_places") or []
-    err = st.session_state.get("map_error")
-    query_display = st.session_state.get("map_query", location_query)
-
-    if err:
-        st.error(err)
-    elif geo and places:
-        user_coords = (geo["lat"], geo["lon"])
-        nearest = places[0]
-        st.markdown(
-            f"""
-            <div class="recycle-card">
-                <div class="recycle-guidance" style="border-color:#0d9488;background:#f0fdfa">
-                    Found <strong>{len(places)}</strong> place(s) near
-                    <strong>{geo.get('address', query_display)}</strong>.
-                    Nearest: <strong>{nearest['name']}</strong>
-                    (<span class="place-dist">{nearest['distance_km']:.2f} km</span>)
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        lc, mc = st.columns([1, 1.4])
-        with lc:
-            st.markdown("**Top results**")
-            rows = ""
-            for i, p in enumerate(places[:10]):
-                badge = "🟢 Nearest" if i == 0 else f"#{i+1}"
-                rows += f"""<div class="place-row"><strong>{badge} {p['name']}</strong><br>
-                <span class="place-meta">{p.get('type','')} · {p.get('source','')}</span><br>
-                {p.get('address','')[:90]}<br>
-                <span class="place-dist">{p['distance_km']:.2f} km</span></div>"""
-            st.markdown(f'<div class="place-card">{rows}</div>', unsafe_allow_html=True)
-        with mc:
-            st_folium(build_results_map(user_coords, places), width=None, height=500, returned_objects=[])
-    else:
-        st.info("Enter your city and click **Search Nearest Centers**.")
-
-
 def render_ml_classifier_page(model):
     st.markdown(
         """
         <div class="section-panel">
-            <p style="margin:0;color:#64748b;font-size:0.9rem">
-            Upload a <strong>photo of your electronic device</strong> (JPG, PNG, WEBP).
-            You do <strong>not</strong> upload any model file — the AI is already loaded in the app.
+            <p style="margin:0;color:#333;font-size:13px">
+            Upload a <strong>photo of the device</strong> (phone camera is fine).
+            You will get Usable, Repairable, or Recycle-only.
             </p>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    tab_gallery, tab_camera = st.tabs(["📁 Upload image", "📷 Use camera"])
+    tab_gallery, tab_camera = st.tabs(["Upload from gallery", "Take a photo"])
 
     device_image = None
     image_label = ""
 
     with tab_gallery:
         gallery_img = st.file_uploader(
-            "Choose a device photo from your device",
+            "Choose a photo",
             type=["jpg", "jpeg", "png", "webp", "bmp"],
             help="Image of phone, laptop, keyboard, TV, battery, etc.",
             key="ml_image_gallery",
@@ -555,10 +565,9 @@ def render_ml_classifier_page(model):
     if device_image is None:
         st.session_state["has_result"] = False
         st.markdown(
-            """<div class="empty-box" style="text-align:center;padding:36px">
-            <div style="font-size:2.2rem">📷</div>
-            <p style="color:#94a3b8;margin-top:8px">
-            Upload an image or use your camera — then click Analyse</p></div>""",
+            """<div class="empty-box">
+            <p style="color:#555;margin:0">
+            Upload a photo or use the camera, then click <strong>Check this photo</strong>.</p></div>""",
             unsafe_allow_html=True,
         )
         return
@@ -574,8 +583,8 @@ def render_ml_classifier_page(model):
         st.image(img, caption=image_label, use_container_width=True)
     with c2:
         st.markdown("<br>", unsafe_allow_html=True)
-        if st.button("🔍 Analyse Condition", type="primary", use_container_width=True):
-            with st.spinner("Running YOLOv8..."):
+        if st.button("Check this photo", type="primary", use_container_width=True):
+            with st.spinner("Checking the photo…"):
                 try:
                     time.sleep(0.2)
                     r = model.predict(img, imgsz=224, verbose=False)[0]
@@ -597,7 +606,7 @@ def render_ml_classifier_page(model):
         css = f"condition-{top_cond.lower()}"
         st.markdown(
             f"""<div class="result-card"><div class="conf-label">Result</div>
-            <div class="condition-title {css}">{ICONS[top_cond]} {top_cond}</div>
+            <div class="condition-title {css}">{top_cond}</div>
             <div class="result-meta">{MEANINGS[top_cond]}</div><hr class="divider">
             <div class="conf-label">Confidence</div>
             <div class="bar-row"><div class="bar-name">Usable</div>
@@ -612,5 +621,5 @@ def render_ml_classifier_page(model):
             unsafe_allow_html=True,
         )
         if top_cond == "Trash":
-            st.warning("Device is **Trash** — find a recycling center on the Map Search page.")
-            nav_button("Go to Map Search →", "Map Search", key="trash_to_map")
+            st.warning("This device should be **recycled**. Publish a pickup or take it to a registered centre.")
+            nav_button("Give for pickup", "Post E-Waste", key="trash_to_map")

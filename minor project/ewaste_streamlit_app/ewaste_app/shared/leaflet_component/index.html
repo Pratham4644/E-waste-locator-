@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+  <style>
+    html, body, #map { margin: 0; padding: 0; height: 100%; width: 100%; background: #dce1e8; }
+    body { font-family: Arial, Helvetica, sans-serif; overflow: hidden; }
+    #map { height: 560px; }
+    .hud {
+      position: absolute; z-index: 1000; top: 10px; left: 52px; right: 12px;
+      background: #fff; color: #222; border: 1px solid #1e3a5f;
+      pointer-events: none;
+    }
+    .hud-bar {
+      background: #1e3a5f; color: #fff; font-size: 12px; font-weight: 700;
+      padding: 6px 10px;
+    }
+    .hud-body { padding: 8px 10px; display: flex; justify-content: space-between; gap: 12px; }
+    .hud strong { color: #1e3a5f; }
+    .hud .sub { font-size: 12px; color: #333; }
+    .map-btns {
+      position: absolute; z-index: 1000; bottom: 18px; left: 12px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .map-btns button {
+      border: 1px solid #1e3a5f; background: #fff; color: #1e3a5f; font-weight: 700;
+      border-radius: 0; padding: 7px 12px; cursor: pointer; font-size: 12px;
+      font-family: Arial, Helvetica, sans-serif;
+    }
+    .map-btns button:hover { background: #1e3a5f; color: #fff; }
+    .ew-cluster { background: transparent; }
+    .cl {
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 0; color: #fff; font-weight: 700;
+      border: 1px solid #162d4a;
+    }
+    .cl-small { width: 28px; height: 28px; background: #1e3a5f; font-size: 12px; }
+    .cl-medium { width: 34px; height: 34px; background: #c45c26; font-size: 13px; }
+    .cl-large { width: 40px; height: 40px; background: #8b0000; font-size: 14px; }
+    .popup h3 { margin: 0 0 6px; font-size: 13px; color: #1e3a5f; }
+    .popup p { margin: 0 0 4px; font-size: 12px; color: #333; }
+    .badge { display: inline-block; padding: 1px 6px; border: 1px solid #b8c0cc; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+    .b-available { background: #e8f0e8; color: #0b5a2a; border-color: #0b5a2a; }
+    .b-claimed { background: #f7eee6; color: #8a4b00; border-color: #c45c26; }
+    .b-osm { background: #eef2f6; color: #1e3a5f; border-color: #1e3a5f; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div class="hud" id="hud">
+    <div class="hud-bar">City pickup map</div>
+    <div class="hud-body">
+      <div class="sub" id="hud-sub">Loading pickups...</div>
+      <div id="hud-right"></div>
+    </div>
+  </div>
+  <div class="map-btns">
+    <button id="btn-gps" type="button">Use my GPS</button>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+  <script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
+  <script>
+    function sendToStreamlit(type, data) {
+      window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data), "*");
+    }
+    function setFrameHeight(height) {
+      sendToStreamlit("streamlit:setFrameHeight", { height: height });
+    }
+    function sendValue(value) {
+      sendToStreamlit("streamlit:setComponentValue", { value: value, dataType: "json" });
+    }
+    function emit(action, extra) {
+      sendValue(Object.assign({ action: action, id: Date.now() }, extra || {}));
+    }
+
+    let map, clusterLayer, heatLayer, osmLayer, routeLayer, radiusLayer;
+    let pinMarker, originMarker;
+    let lastArgsKey = "";
+
+    function ensureMap() {
+      if (map) return;
+      map = L.map("map", { zoomControl: true }).setView([18.5204, 73.8567], 12);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap"
+      }).addTo(map);
+      map.on("click", function (e) {
+        if ((window._mode || "browse") === "pin") {
+          setPin(e.latlng.lat, e.latlng.lng, true);
+        }
+      });
+      setFrameHeight(560);
+    }
+
+    function clearLayer(layer) {
+      if (layer && map.hasLayer(layer)) map.removeLayer(layer);
+    }
+
+    function setPin(lat, lon, notify) {
+      if (!map) return;
+      if (pinMarker) map.removeLayer(pinMarker);
+      pinMarker = L.marker([lat, lon], { draggable: true }).addTo(map);
+      pinMarker.bindTooltip("Drag to your exact house / shop");
+      pinMarker.on("dragend", function () {
+        const ll = pinMarker.getLatLng();
+        emit("pin", { lat: ll.lat, lon: ll.lng });
+      });
+      if (notify) emit("pin", { lat: lat, lon: lon });
+    }
+
+    function listingIcon(row) {
+      const color = row.mine ? "#c45c26" : (row.status === "claimed" ? "#555" : "#0b5a2a");
+      return L.divIcon({
+        className: "",
+        html: `<div style="width:12px;height:12px;background:${color};border:1px solid #222"></div>`,
+        iconSize: [12, 12],
+        iconAnchor: [6, 6]
+      });
+    }
+
+    function popupHtml(row) {
+      const items = (row.items || []).map(function (i) {
+        return (i.quantity || 1) + " × " + (i.description || i.category);
+      }).join("<br>");
+      return `<div class="popup">
+        <span class="badge b-${row.status}">${row.status}</span>
+        <h3>${row.name}</h3>
+        <p>${row.address || ""}</p>
+        <p><b>${row.total_weight_kg} kg</b> · ${row.primary_category}</p>
+        <p>${items}</p>
+        <p style="color:#1e3a5f;font-weight:700">Click pin to open details</p>
+      </div>`;
+    }
+
+    function turfStats(listings, origin, radiusKm) {
+      if (!origin || typeof turf === "undefined") {
+        const kg = listings.reduce(function (s, r) { return s + (r.total_weight_kg || 0); }, 0);
+        return { count: listings.length, kg: kg, nearby: listings };
+      }
+      const center = turf.point([origin[1], origin[0]]);
+      const nearby = listings.filter(function (r) {
+        const d = turf.distance(center, turf.point([r.lon, r.lat]), { units: "kilometers" });
+        r._distance_km = d;
+        return d <= radiusKm;
+      });
+      const kg = nearby.reduce(function (s, r) { return s + (r.total_weight_kg || 0); }, 0);
+      return { count: nearby.length, kg: kg, nearby: nearby };
+    }
+
+    function render(args) {
+      ensureMap();
+      window._mode = args.mode || "browse";
+      const listings = args.listings || [];
+      const osmPlaces = args.osm_places || [];
+      const origin = args.origin || null;
+      const radiusKm = args.radius_km || 5;
+      const center = args.center || [18.5204, 73.8567];
+      const zoom = args.zoom || 12;
+      const key = JSON.stringify({
+        n: listings.length, o: osmPlaces.length, mode: args.mode,
+        heat: args.show_heat, cl: args.show_clusters, origin: origin,
+        radius: radiusKm, pin: args.pin, route: (args.route_coords || []).length,
+        sel: args.selected_id
+      });
+      if (key === lastArgsKey) return;
+      lastArgsKey = key;
+
+      clearLayer(clusterLayer);
+      clearLayer(heatLayer);
+      clearLayer(osmLayer);
+      clearLayer(routeLayer);
+      clearLayer(radiusLayer);
+      if (originMarker) { map.removeLayer(originMarker); originMarker = null; }
+
+      const stats = turfStats(listings, origin, radiusKm);
+      const showListings = origin ? stats.nearby : listings;
+
+      document.getElementById("hud-sub").innerHTML =
+        origin
+          ? `<strong>${stats.count}</strong> pickups · <strong>${stats.kg.toFixed(1)} kg</strong> within ${radiusKm} km`
+          : `<strong>${listings.length}</strong> pickups on the map · set GPS to see weight nearby`;
+      document.getElementById("hud-right").innerHTML = args.mode === "pin"
+        ? "Drag pin or tap the map"
+        : (args.show_heat ? "Heatmap on" : "Clusters on");
+
+      if (args.mode !== "pin") {
+        map.setView(center, zoom);
+      }
+
+      if (args.show_heat && showListings.length) {
+        const heatPts = showListings.map(function (r) {
+          return [r.lat, r.lon, Math.min(1, 0.35 + (r.total_weight_kg || 1) / 20)];
+        });
+        heatLayer = L.heatLayer(heatPts, {
+          radius: 28, blur: 22, maxZoom: 17,
+          gradient: { 0.2: "#1e3a5f", 0.5: "#c45c26", 0.85: "#8b0000" }
+        }).addTo(map);
+      }
+
+      if (args.show_clusters !== false) {
+        clusterLayer = L.markerClusterGroup({
+          showCoverageOnHover: true,
+          iconCreateFunction: function (cluster) {
+            const n = cluster.getChildCount();
+            const size = n >= 8 ? "large" : n >= 4 ? "medium" : "small";
+            return L.divIcon({
+              html: `<div class="cl cl-${size}">${n}</div>`,
+              className: "ew-cluster",
+              iconSize: L.point(size === "large" ? 40 : size === "medium" ? 34 : 28, size === "large" ? 40 : size === "medium" ? 34 : 28)
+            });
+          }
+        });
+        showListings.forEach(function (row) {
+          const m = L.marker([row.lat, row.lon], { icon: listingIcon(row) });
+          m.bindPopup(popupHtml(row));
+          m.on("click", function () { emit("select", { listing_id: row.id }); });
+          clusterLayer.addLayer(m);
+        });
+        clusterLayer.addTo(map);
+      }
+
+      if (osmPlaces.length) {
+        osmLayer = L.layerGroup();
+        osmPlaces.forEach(function (p) {
+          const m = L.marker([p.lat, p.lon]).bindPopup(
+            `<div class="popup"><span class="badge b-osm">OSM</span><h3>${p.name}</h3><p>${p.address || ""}</p></div>`
+          );
+          osmLayer.addLayer(m);
+        });
+        osmLayer.addTo(map);
+      }
+
+      if (origin) {
+        originMarker = L.marker(origin, {
+          icon: L.divIcon({
+            className: "",
+            html: `<div style="width:12px;height:12px;background:#1e3a5f;border:2px solid #fff;outline:1px solid #1e3a5f"></div>`,
+            iconSize: [16, 16], iconAnchor: [8, 8]
+          })
+        }).bindTooltip("You (collector)").addTo(map);
+        radiusLayer = L.circle(origin, {
+          radius: radiusKm * 1000, color: "#1e3a5f", weight: 1, dashArray: "4 3",
+          fillColor: "#1e3a5f", fillOpacity: 0.06
+        }).addTo(map);
+      }
+
+      const route = args.route_coords || [];
+      if (route.length > 1) {
+        routeLayer = L.polyline(route, { color: "#1e3a5f", weight: 4, opacity: 0.95 }).addTo(map);
+        map.fitBounds(routeLayer.getBounds(), { padding: [28, 28] });
+      }
+
+      if (args.mode === "pin") {
+        const pin = args.pin || center;
+        setPin(pin[0], pin[1], false);
+        map.setView(pin, Math.max(zoom, 15));
+        document.getElementById("hud-sub").textContent = "Tap Use my GPS, or drag the pin to your gate";
+      } else if (pinMarker) {
+        map.removeLayer(pinMarker);
+        pinMarker = null;
+      }
+    }
+
+    document.getElementById("btn-gps").addEventListener("click", function () {
+      if (!navigator.geolocation) {
+        emit("gps_error", { message: "Geolocation is not supported in this browser." });
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        function (pos) {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          if ((window._mode || "browse") === "pin") setPin(lat, lon, false);
+          else if (map) map.setView([lat, lon], 15);
+          emit("gps", { lat: lat, lon: lon });
+        },
+        function () {
+          emit("gps_error", { message: "Could not read GPS. Allow location access or drag the pin." });
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    });
+
+    window.addEventListener("message", function (event) {
+      if (event.data && event.data.type === "streamlit:render") {
+        render(event.data.args || {});
+      }
+    });
+
+    sendToStreamlit("streamlit:componentReady", { apiVersion: 1 });
+    setFrameHeight(560);
+  </script>
+</body>
+</html>

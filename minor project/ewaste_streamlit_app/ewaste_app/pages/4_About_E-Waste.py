@@ -6,12 +6,11 @@ from shared.utils import init_page, nav_button, page_banner, render_footer
 init_page()
 
 page_banner(
-    "About E-Waste",
-    "Why electronic waste matters — and how this project helps you recycle responsibly.",
-    "📚",
+    "Help & awareness",
+    "Why e-waste should go to authorised collectors — not to the roadside or a burning dump.",
 )
 
-st.markdown("### 🌍 The current problem")
+st.markdown("### Why this portal exists")
 p1, p2 = st.columns(2)
 with p1:
     st.markdown(
@@ -36,21 +35,22 @@ with p2:
         unsafe_allow_html=True,
     )
 
-st.markdown("### ✅ How our app helps you")
+st.markdown("### What you can do here")
 a, b, c = st.columns(3)
 with a:
-    st.markdown("**🤖 Classify** — Know if a device is reusable, repairable, or trash.")
-    nav_button("Try classifier →", "ML Classifier", key="about_ml")
+    st.markdown("**Check a photo** — Usable, repairable, or recycle only.")
+    nav_button("Check a device", "ML Classifier", key="about_ml")
 with b:
-    st.markdown("**📍 Locate** — Find real recyclers and scrap dealers on a map.")
-    nav_button("Try map search →", "Map Search", key="about_map")
+    st.markdown("**Give e-waste** — Pin your home or office for pickup.")
+    nav_button("Give e-waste", "Post E-Waste", key="about_post")
 with c:
-    st.markdown("**♻️ Act** — Follow clear guidance for each condition stage.")
+    st.markdown("**City map** — Dealers collect; officers monitor hotspots.")
+    nav_button("Open city map", "Live Map", key="about_map")
 
-st.success(
-    "**Usable** → Reuse or donate  \n"
-    "**Better** → Repair or refurbish  \n"
-    "**Trash** → Recycle at a proper center (use Map Search)"
+st.info(
+    "**Usable:** reuse or donate.  \n"
+    "**Better:** repair or sell for parts.  \n"
+    "**Trash:** publish a pickup or take it to a registered recycler."
 )
 
 render_footer()

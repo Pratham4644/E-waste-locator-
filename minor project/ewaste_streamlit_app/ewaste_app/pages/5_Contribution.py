@@ -6,21 +6,20 @@ from shared.utils import init_page, nav_button, page_banner, render_footer
 init_page()
 
 page_banner(
-    "Contribution & Feedback",
-    "Project credits, technologies used, and how you can support this work.",
-    "🙏",
+    "About this portal",
+    "Built as a civic e-waste pickup service for municipal use, authorised dealers, and citizens.",
 )
 
-st.markdown("### 👨‍💻 What we built")
+st.markdown("### What this portal includes")
 c1, c2 = st.columns(2)
 with c1:
     st.markdown(
         """
         - YOLOv8 image classification (Usable / Better / Trash)
-        - Multi-page Streamlit web application
-        - Live map search (Nominatim + Overpass / OpenStreetMap)
+        - Resident / Office posts + Scrap Dealer pickups
+        - Live Leaflet map (heatmap, clusters, GPS pin)
+        - OSRM road routes and Turf.js radius totals
         - E-waste awareness content
-        - No login — open for everyone
         """
     )
 with c2:
@@ -30,12 +29,16 @@ with c2:
         |-----------|------------|
         | UI | Streamlit |
         | ML | Ultralytics YOLOv8 |
-        | Maps | Folium |
-        | Geo | Geopy, OSM |
+        | Map | Leaflet.js + OSM tiles |
+        | Hotspots | Leaflet.heat |
+        | Counts | Leaflet.markercluster |
+        | Radius math | Turf.js |
+        | Navigation | OSRM |
+        | Geo search | Nominatim / Overpass |
         """
     )
 
-st.markdown("### 📬 Send feedback (works in this session)")
+st.markdown("### Send feedback")
 with st.form("feedback_form", clear_on_submit=True):
     fb_name = st.text_input("Your name (optional)")
     fb_email = st.text_input("Email (optional)")
@@ -60,21 +63,21 @@ if st.session_state.feedbacks:
             f"**{i}. {fb['name']}** ({fb['email']})  \n{fb['message']}"
         )
 
-st.markdown("### 🤝 How you can help")
+st.markdown("### How you can help")
 st.markdown(
     """
-    - **Share** this app with others  
-    - **Recycle** using the classifier + map together  
-    - **Improve OSM data** by adding missing centers on [OpenStreetMap](https://www.openstreetmap.org)  
+    - Direct households and offices to authorised collectors listed on the map  
+    - Use the photo check before dumping devices with mixed waste  
+    - Add missing recycling centres on [OpenStreetMap](https://www.openstreetmap.org) so the register stays current  
     """
 )
 
-st.markdown("### 🏫 Project details (edit with your info)")
+st.markdown("### Project details")
 st.text_input("Institution", value="Your College Name", key="inst")
 st.text_input("Team members", value="Name 1, Name 2", key="team")
 st.text_input("Project guide", value="Guide Name", key="guide")
 st.text_input("Contact email", value="your.email@college.edu", key="email")
 
 st.divider()
-nav_button("← Back to Home", "Home", key="contrib_home")
+nav_button("Back to Home", "Home", key="contrib_home")
 render_footer()
