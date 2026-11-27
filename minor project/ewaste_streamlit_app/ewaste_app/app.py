@@ -23,7 +23,11 @@ page_banner(
 
 user = st.session_state.get("user")
 if user:
-    st.info(f"Signed in as {user['name']} ({role_label(user['role'])}).")
+    st.markdown(
+        f'<div class="session-bar">Signed in as <strong>{user["name"]}</strong> '
+        f'· <span class="role-chip">{role_label(user["role"])}</span></div>',
+        unsafe_allow_html=True,
+    )
 
 stats = listing_stats()
 waiting = stats.get("available") or {"n": 0, "kg": 0}
@@ -57,7 +61,7 @@ with c1:
     st.markdown(
         """
         <div class="action-tile">
-            <h3>Seller</h3>
+            <div class="tile-title" style="background:#1e3a5f;color:#fff;padding:11px 16px;font-weight:700;font-size:15px">Seller</div>
             <p>Post e-waste from home or office: tick items, add weight, pin the location, optional photo.</p>
         </div>
         """,
@@ -70,7 +74,7 @@ with c2:
     st.markdown(
         """
         <div class="action-tile">
-            <h3>Scrap Dealer</h3>
+            <div class="tile-title" style="background:#1e3a5f;color:#fff;padding:11px 16px;font-weight:700;font-size:15px">Scrap Dealer</div>
             <p>See clusters and heat on the map, reserve a pickup, then open turn-by-turn directions.</p>
         </div>
         """,
@@ -83,12 +87,12 @@ with c2:
 st.markdown(
     """
     <div class="section-panel">
-        <h2 style="color:#1e3a5f;font-size:15px;margin:0 0 8px 0">How it works</h2>
-        <ol style="color:#333;line-height:1.7;font-size:13px;padding-left:18px;margin:0">
-            <li>Seller logs in, ticks items, enters weight, pins GPS / map location, and publishes as Available.</li>
-            <li>Scrap dealer opens the density map, sees how many posts and kilograms wait in an area, then taps Accept Pickup (Available to Reserved).</li>
-            <li>Get Directions opens turn-by-turn navigation. After collection the pin leaves the public map.</li>
-        </ol>
+        <h2 style="color:#1e3a5f;font-size:16px;margin:0 0 12px 0">How it works</h2>
+        <div class="how-grid">
+            <div class="how-step"><b>1. Seller posts</b> Tick items, add weight, pin GPS, publish as Available.</div>
+            <div class="how-step"><b>2. Dealer reserves</b> Density map shows posts and kg in the area. Accept Pickup.</div>
+            <div class="how-step"><b>3. Navigate and collect</b> Get Directions, then Mark Collected. The pin leaves the map.</div>
+        </div>
     </div>
     """,
     unsafe_allow_html=True,

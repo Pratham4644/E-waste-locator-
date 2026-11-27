@@ -38,13 +38,13 @@ with p2:
 st.markdown("### What you can do here")
 a, b, c = st.columns(3)
 with a:
-    st.markdown("**Check a photo** — Usable, repairable, or recycle only.")
+    st.markdown('<div class="info-card"><h3>Check a photo</h3><p>Usable, repairable, or recycle only.</p></div>', unsafe_allow_html=True)
     nav_button("Check a device", "ML Classifier", key="about_ml")
 with b:
-    st.markdown("**Post e-waste** — Tick items, add weight, pin your home or shop.")
+    st.markdown('<div class="info-card"><h3>Post e-waste</h3><p>Tick items, add weight, pin your home or shop.</p></div>', unsafe_allow_html=True)
     nav_button("Post e-waste", "Post E-Waste", key="about_post")
 with c:
-    st.markdown("**Pickup map** — Scrap dealers reserve jobs and open directions.")
+    st.markdown('<div class="info-card"><h3>Pickup map</h3><p>Scrap dealers reserve jobs and open directions.</p></div>', unsafe_allow_html=True)
     nav_button("Open pickup map", "Live Map", key="about_map")
 
 st.info(
