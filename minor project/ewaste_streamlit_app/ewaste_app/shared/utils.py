@@ -47,8 +47,8 @@ PAGE_ROUTES = {
 }
 
 ROLE_LABELS = {
-    "resident": "Citizen / Office",
-    "dealer": "Authorised Dealer",
+    "resident": "Seller",
+    "dealer": "Scrap Dealer",
     "government": "Government Officer",
 }
 
@@ -225,8 +225,13 @@ button[data-baseweb="tab"] {
     text-transform: uppercase; border: 1px solid #b8c0cc;
 }
 .badge-available { background: #e8f0e8; color: #0b5a2a; border-color: #0b5a2a; }
-.badge-claimed { background: #f7eee6; color: #8a4b00; border-color: #c45c26; }
+.badge-claimed, .badge-reserved { background: #f7eee6; color: #8a4b00; border-color: #c45c26; }
 .badge-collected { background: #eee; color: #333; }
+.dir-link {
+    display: inline-block; margin-top: 8px; padding: 6px 10px;
+    background: #1e3a5f; color: #fff !important; text-decoration: none;
+    font-size: 13px; font-weight: 700; border: 1px solid #162d4a;
+}
 .role-chip {
     display: inline-block; border: 1px solid #1e3a5f; color: #1e3a5f;
     padding: 2px 8px; font-size: 11px; font-weight: 700;
@@ -340,8 +345,8 @@ def render_sidebar():
         nav_button("Home", "Home", key="sb_home")
         role = (user or {}).get("role")
         if role not in ("dealer", "government"):
-            nav_button("Give e-waste", "Post E-Waste", key="sb_post")
-        nav_button("City pickup map", "Live Map", key="sb_map")
+            nav_button("Post e-waste", "Post E-Waste", key="sb_post")
+        nav_button("Pickup map", "Live Map", key="sb_map")
         nav_button("Check a device", "ML Classifier", key="sb_ml")
         nav_button("Help & awareness", "About E-Waste", key="sb_about")
 

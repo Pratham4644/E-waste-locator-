@@ -45,8 +45,15 @@
     .popup p { margin: 0 0 4px; font-size: 12px; color: #333; }
     .badge { display: inline-block; padding: 1px 6px; border: 1px solid #b8c0cc; font-size: 11px; font-weight: 700; text-transform: uppercase; }
     .b-available { background: #e8f0e8; color: #0b5a2a; border-color: #0b5a2a; }
-    .b-claimed { background: #f7eee6; color: #8a4b00; border-color: #c45c26; }
+    .b-claimed, .b-reserved { background: #f7eee6; color: #8a4b00; border-color: #c45c26; }
     .b-osm { background: #eef2f6; color: #1e3a5f; border-color: #1e3a5f; }
+    .popup a.dir-btn, .popup a.claim-btn {
+      display: inline-block; margin-top: 8px; margin-right: 6px; padding: 6px 10px;
+      font-size: 12px; font-weight: 700; text-decoration: none; font-family: Arial, Helvetica, sans-serif;
+      border: 1px solid #1e3a5f; pointer-events: auto;
+    }
+    .popup a.dir-btn { background: #1e3a5f; color: #fff; }
+    .popup a.claim-btn { background: #fff; color: #1e3a5f; cursor: pointer; }
   </style>
 </head>
 <body>
@@ -116,7 +123,8 @@
     }
 
     function listingIcon(row) {
-      const color = row.mine ? "#c45c26" : (row.status === "claimed" ? "#555" : "#0b5a2a");
+      const reserved = row.status === "reserved" || row.status === "claimed";
+      const color = row.mine ? "#c45c26" : (reserved ? "#555" : "#0b5a2a");
       return L.divIcon({
         className: "",
         html: `<div style="width:12px;height:12px;background:${color};border:1px solid #222"></div>`,
@@ -125,17 +133,30 @@
       });
     }
 
+    function directionsUrl(row) {
+      const dest = row.lat + "," + row.lon;
+      let url = "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(dest) + "&travelmode=driving";
+      if (window._origin) {
+        url += "&origin=" + encodeURIComponent(window._origin[0] + "," + window._origin[1]);
+      }
+      return url;
+    }
+
     function popupHtml(row) {
       const items = (row.items || []).map(function (i) {
         return (i.quantity || 1) + " × " + (i.description || i.category);
       }).join("<br>");
+      const claim = row.can_claim
+        ? `<a class="claim-btn" href="#" data-claim="${row.id}">Accept Pickup</a>`
+        : "";
       return `<div class="popup">
         <span class="badge b-${row.status}">${row.status}</span>
         <h3>${row.name}</h3>
         <p>${row.address || ""}</p>
         <p><b>${row.total_weight_kg} kg</b> · ${row.primary_category}</p>
         <p>${items}</p>
-        <p style="color:#1e3a5f;font-weight:700">Click pin to open details</p>
+        <a class="dir-btn" href="${directionsUrl(row)}" target="_blank" rel="noopener">Get Directions</a>
+        ${claim}
       </div>`;
     }
 
@@ -179,13 +200,14 @@
       clearLayer(radiusLayer);
       if (originMarker) { map.removeLayer(originMarker); originMarker = null; }
 
+      window._origin = origin;
       const stats = turfStats(listings, origin, radiusKm);
       const showListings = origin ? stats.nearby : listings;
 
       document.getElementById("hud-sub").innerHTML =
         origin
-          ? `<strong>${stats.count}</strong> pickups · <strong>${stats.kg.toFixed(1)} kg</strong> within ${radiusKm} km`
-          : `<strong>${listings.length}</strong> pickups on the map · set GPS to see weight nearby`;
+          ? `In this area, <strong>${stats.count}</strong> posts (~<strong>${stats.kg.toFixed(0)} kg</strong>) are waiting`
+          : `<strong>${listings.length}</strong> posts (~<strong>${listings.reduce(function (s, r) { return s + (r.total_weight_kg || 0); }, 0).toFixed(0)} kg</strong>) waiting. Use GPS for an area summary`;
       document.getElementById("hud-right").innerHTML = args.mode === "pin"
         ? "Drag pin or tap the map"
         : (args.show_heat ? "Heatmap on" : "Clusters on");
@@ -207,6 +229,8 @@
       if (args.show_clusters !== false) {
         clusterLayer = L.markerClusterGroup({
           showCoverageOnHover: true,
+          spiderfyOnMaxZoom: true,
+          zoomToBoundsOnClick: true,
           iconCreateFunction: function (cluster) {
             const n = cluster.getChildCount();
             const size = n >= 8 ? "large" : n >= 4 ? "medium" : "small";
@@ -221,6 +245,15 @@
           const m = L.marker([row.lat, row.lon], { icon: listingIcon(row) });
           m.bindPopup(popupHtml(row));
           m.on("click", function () { emit("select", { listing_id: row.id }); });
+          m.on("popupopen", function () {
+            const btn = document.querySelector("a.claim-btn[data-claim='" + row.id + "']");
+            if (btn) {
+              btn.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                emit("claim", { listing_id: row.id });
+              });
+            }
+          });
           clusterLayer.addLayer(m);
         });
         clusterLayer.addTo(map);

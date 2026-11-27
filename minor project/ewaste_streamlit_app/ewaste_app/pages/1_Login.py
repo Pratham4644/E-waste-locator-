@@ -1,4 +1,4 @@
-"""Login and register for citizens, dealers, and officers."""
+"""Login and signup — Seller (post) or Scrap Dealer (collect)."""
 
 import streamlit as st
 
@@ -8,8 +8,8 @@ from shared.utils import go_to_page, init_page, nav_button, page_banner, render_
 init_page()
 
 page_banner(
-    "Login",
-    "One login for citizens, authorised dealers, and government officers.",
+    "Login / Signup",
+    "Choose Seller to post e-waste, or Scrap Dealer to collect nearby pickups.",
 )
 
 user = st.session_state.get("user")
@@ -18,9 +18,9 @@ if user:
     c1, c2 = st.columns(2)
     with c1:
         if user["role"] == "resident":
-            nav_button("Give e-waste", "Post E-Waste", key="login_to_post")
+            nav_button("Post e-waste", "Post E-Waste", key="login_to_post")
         else:
-            nav_button("Open city map", "Live Map", key="login_to_map")
+            nav_button("Open pickup map", "Live Map", key="login_to_map")
     with c2:
         if st.button("Log out", key="login_page_logout", use_container_width=True):
             st.session_state["user"] = None
@@ -31,35 +31,25 @@ if user:
 st.markdown(
     """
     <div class="demo-box">
-    <strong>Try the portal</strong> — password for all demo users is <code>demo123</code><br>
-    Citizen: <code>resident</code> &nbsp;·&nbsp;
-    Dealer: <code>dealer</code> &nbsp;·&nbsp;
-    Government: <code>govt</code>
+    <strong>Demo accounts</strong> — password <code>demo123</code><br>
+    Seller: <code>resident</code> &nbsp;·&nbsp;
+    Scrap Dealer: <code>dealer</code>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-ROLE_OPTIONS = [
-    "Citizen / Office",
-    "Authorised Dealer",
-    "Government Officer",
-]
+ROLE_OPTIONS = ["Seller (posting e-waste)", "Scrap Dealer (collecting e-waste)"]
 intended = st.session_state.get("intended_role")
-default_role = {
-    "resident": "Citizen / Office",
-    "dealer": "Authorised Dealer",
-    "government": "Government Officer",
-}.get(intended, "Citizen / Office")
+default_role = "Scrap Dealer (collecting e-waste)" if intended == "dealer" else "Seller (posting e-waste)"
 
-tab_login, tab_register = st.tabs(["Sign in", "Create account"])
+tab_login, tab_register = st.tabs(["Login", "Signup"])
 
 with tab_login:
     with st.form("login_form"):
-        st.caption("Enter the username given by your office, dealer firm, or municipal cell.")
         username = st.text_input("Username")
         password = st.text_input("Password", type="password")
-        submitted = st.form_submit_button("Sign in", type="primary", use_container_width=True)
+        submitted = st.form_submit_button("Login", type="primary", use_container_width=True)
     if submitted:
         account, err = authenticate(username, password)
         if err:
@@ -73,10 +63,10 @@ with tab_login:
 
 with tab_register:
     with st.form("register_form"):
-        name = st.text_input("Your name / office / firm name")
+        name = st.text_input("Your name / shop name")
         username = st.text_input("Choose a username")
-        phone = st.text_input("Mobile number (dealer will call this)")
-        role_choice = st.selectbox(
+        phone = st.text_input("Mobile number")
+        role_choice = st.radio(
             "I am a",
             ROLE_OPTIONS,
             index=ROLE_OPTIONS.index(default_role),
@@ -84,12 +74,7 @@ with tab_register:
         password = st.text_input("Password", type="password")
         submitted = st.form_submit_button("Create account", type="primary", use_container_width=True)
     if submitted:
-        role_map = {
-            "Citizen / Office": "resident",
-            "Authorised Dealer": "dealer",
-            "Government Officer": "government",
-        }
-        role = role_map[role_choice]
+        role = "dealer" if "Scrap Dealer" in role_choice else "resident"
         account, err = create_user(username, password, role, name, phone)
         if err:
             st.error(err)

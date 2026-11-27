@@ -18,7 +18,7 @@ from shared.db import listing_stats
 
 page_banner(
     "Home",
-    "Use this portal to request a pickup, collect e-waste in your area, or monitor city listings.",
+    "Sellers post e-waste with a map pin. Scrap dealers see density on the map, reserve a pickup, and navigate to it.",
 )
 
 user = st.session_state.get("user")
@@ -26,7 +26,9 @@ if user:
     st.info(f"Signed in as {user['name']} ({role_label(user['role'])}).")
 
 stats = listing_stats()
-waiting = stats["available"]
+waiting = stats.get("available") or {"n": 0, "kg": 0}
+reserved = stats.get("reserved") or stats.get("claimed") or {"n": 0, "kg": 0}
+collected = stats.get("collected") or {"n": 0, "kg": 0}
 s1, s2, s3, s4 = st.columns(4)
 with s1:
     st.markdown(
@@ -40,36 +42,36 @@ with s2:
     )
 with s3:
     st.markdown(
-        f'<div class="stat-box"><div class="stat-num">{stats["claimed"]["n"]}</div><div class="stat-lbl">Claimed by dealers</div></div>',
+        f'<div class="stat-box"><div class="stat-num">{reserved["n"]}</div><div class="stat-lbl">Reserved by dealers</div></div>',
         unsafe_allow_html=True,
     )
 with s4:
     st.markdown(
-        f'<div class="stat-box"><div class="stat-num">{stats["collected"]["n"]}</div><div class="stat-lbl">Collected</div></div>',
+        f'<div class="stat-box"><div class="stat-num">{collected["n"]}</div><div class="stat-lbl">Collected</div></div>',
         unsafe_allow_html=True,
     )
 
 st.markdown("### Select your role")
-c1, c2, c3 = st.columns(3)
+c1, c2 = st.columns(2)
 with c1:
     st.markdown(
         """
         <div class="action-tile">
-            <h3>Citizen / Office</h3>
-            <p>Request pickup of old phones, cables, TVs and batteries from a home or office.</p>
+            <h3>Seller</h3>
+            <p>Post e-waste from home or office: tick items, add weight, pin the location, optional photo.</p>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    if st.button("Give e-waste", key="home_citizen", use_container_width=True):
+    if st.button("Post e-waste", key="home_seller", use_container_width=True):
         st.session_state["intended_role"] = "resident"
         go_to_page("Post E-Waste" if user and user.get("role") == "resident" else "Login")
 with c2:
     st.markdown(
         """
         <div class="action-tile">
-            <h3>Authorised Dealer</h3>
-            <p>Find nearby listings, claim a pickup, follow the driving route, and mark it collected.</p>
+            <h3>Scrap Dealer</h3>
+            <p>See clusters and heat on the map, reserve a pickup, then open turn-by-turn directions.</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -77,28 +79,15 @@ with c2:
     if st.button("Collect pickups", key="home_dealer", use_container_width=True):
         st.session_state["intended_role"] = "dealer"
         go_to_page("Live Map" if user and user.get("role") == "dealer" else "Login")
-with c3:
-    st.markdown(
-        """
-        <div class="action-tile">
-            <h3>Government Officer</h3>
-            <p>View the city map and current pickup volumes. Officers monitor; dealers collect.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    if st.button("Open city map", key="home_govt", use_container_width=True):
-        st.session_state["intended_role"] = "government"
-        go_to_page("Live Map")
 
 st.markdown(
     """
     <div class="section-panel">
-        <h2 style="color:#1e3a5f;font-size:15px;margin:0 0 8px 0">Procedure</h2>
+        <h2 style="color:#1e3a5f;font-size:15px;margin:0 0 8px 0">How it works</h2>
         <ol style="color:#333;line-height:1.7;font-size:13px;padding-left:18px;margin:0">
-            <li>Citizen / Office logs in, lists items and weight, pins the location, and publishes the request as Available.</li>
-            <li>Dealer opens the city map, filters by distance or item type, claims the job, and follows the road route.</li>
-            <li>After collection, the dealer marks Pickup done. Officers can view the same map for monitoring.</li>
+            <li>Seller logs in, ticks items, enters weight, pins GPS / map location, and publishes as Available.</li>
+            <li>Scrap dealer opens the density map, sees how many posts and kilograms wait in an area, then taps Accept Pickup (Available to Reserved).</li>
+            <li>Get Directions opens turn-by-turn navigation. After collection the pin leaves the public map.</li>
         </ol>
     </div>
     """,

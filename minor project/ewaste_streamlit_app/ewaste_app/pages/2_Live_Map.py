@@ -7,16 +7,17 @@ from shared.db import CATEGORIES, claim_listing, collect_listing, dealer_active_
 from shared.map_component import (
     consume_map_event,
     fetch_osrm_route,
+    google_directions_url,
     listings_for_map,
     render_ewaste_map,
 )
-from shared.utils import find_real_nearby_centers, geocode_location, init_page, nav_button, page_banner, render_footer
+from shared.utils import APP_DIR, find_real_nearby_centers, geocode_location, init_page, nav_button, page_banner, render_footer
 
 init_page()
 
 page_banner(
-    "City pickup map",
-    "Dealers find nearby e-waste. Officers watch hotspots. Numbers on the map show how many pickups are in that area.",
+    "Pickup map",
+    "Available posts only. Cluster numbers show how many listings sit in one area. Heat shows where weight is stacked.",
 )
 
 user = st.session_state.get("user")
@@ -25,11 +26,11 @@ is_resident = bool(user and user.get("role") == "resident")
 is_govt = bool(user and user.get("role") == "government")
 
 if is_govt:
-    st.info("You are viewing as a **government officer** — you can monitor the city. Only authorised dealers can claim pickups.")
+    st.info("Monitor view. Only a **Scrap Dealer** can reserve a pickup.")
 elif is_dealer:
-    st.info("Set your area, tap a pin, then **I will collect this** → **Show driving route** → **Pickup done**.")
+    st.info("Set your area, open a pin, then **Accept Pickup** (Available → Reserved) → **Get Directions** → **Mark Collected**.")
 elif not user:
-    st.warning("Anyone can view the map. Login as a **dealer** to claim jobs, or as an **officer** to monitor.")
+    st.warning("Anyone can view Available posts. Login as a **Scrap Dealer** to reserve a pickup.")
 
 map_mode = st.radio(
     "What do you want to see?",
@@ -83,9 +84,9 @@ if map_mode == "Waiting pickups":
         st.caption("Or tap **Use my GPS** on the map (bottom-left).")
     with b3:
         if is_resident:
-            nav_button("Give my e-waste", "Post E-Waste", key="map_to_post")
+            nav_button("Post my e-waste", "Post E-Waste", key="map_to_post")
         elif not user:
-            nav_button("Login to claim jobs", "Login", key="map_to_login")
+            nav_button("Login to collect", "Login", key="map_to_login")
 
     origin = _origin()
     available = list_listings(status="available", category=category)
@@ -136,8 +137,19 @@ if map_mode == "Waiting pickups":
             st.rerun()
         if action == "gps_error":
             st.warning(evt.get("message") or "GPS failed.")
+        if action == "claim" and evt.get("listing_id"):
+            if not is_dealer:
+                st.warning("Login as a Scrap Dealer to reserve a pickup.")
+            else:
+                ok, msg = claim_listing(int(evt["listing_id"]), user)
+                if ok:
+                    st.session_state.selected_listing_id = int(evt["listing_id"])
+                    st.success(msg)
+                    st.rerun()
+                else:
+                    st.error(msg)
 
-    st.caption("Green = waiting · Orange = your claimed job · Big numbers = pickups in that neighbourhood.")
+    st.caption("Green = Available · Orange = your Reserved job · Collected pins are removed from this map.")
 
     selected = get_listing(selected_id) if selected_id else None
     if selected and origin:
@@ -193,23 +205,31 @@ if map_mode == "Waiting pickups":
                     f"**{route_info['duration_min']} minutes**"
                 )
 
+            photo_path = selected.get("photo_path") or ""
+            if photo_path:
+                full = APP_DIR / photo_path
+                if full.exists():
+                    st.image(str(full), caption="Seller photo", use_container_width=True)
+
             c1, c2, c3 = st.columns(3)
             with c1:
-                if st.button("Show driving route", use_container_width=True):
-                    if not origin:
-                        st.warning("First tap **Set my area** or **Use my GPS**.")
+                st.link_button(
+                    "Get Directions",
+                    google_directions_url(selected["lat"], selected["lon"], origin),
+                    use_container_width=True,
+                )
+                if origin and st.button("Show route on map", use_container_width=True):
+                    info = fetch_osrm_route(
+                        (origin[0], origin[1]), (selected["lat"], selected["lon"])
+                    )
+                    if info:
+                        st.session_state.route_info = info
+                        st.rerun()
                     else:
-                        info = fetch_osrm_route(
-                            (origin[0], origin[1]), (selected["lat"], selected["lon"])
-                        )
-                        if info:
-                            st.session_state.route_info = info
-                            st.rerun()
-                        else:
-                            st.error("Route service is busy. Try again in a moment.")
+                        st.error("Route service is busy. Use Get Directions instead.")
             with c2:
                 if is_dealer and selected["status"] == "available":
-                    if st.button("I will collect this", type="primary", use_container_width=True):
+                    if st.button("Accept Pickup", type="primary", use_container_width=True):
                         ok, msg = claim_listing(selected["id"], user)
                         if ok:
                             st.success(msg)
@@ -217,12 +237,13 @@ if map_mode == "Waiting pickups":
                         else:
                             st.error(msg)
                 elif is_govt:
-                    st.caption("Officers monitor only.")
+                    st.caption("Monitor only.")
                 elif not user:
-                    st.caption("Dealer login needed to claim.")
+                    st.caption("Scrap Dealer login needed to reserve.")
             with c3:
-                if is_dealer and selected["status"] == "claimed" and selected.get("claimed_by") == user["id"]:
-                    if st.button("Pickup done", use_container_width=True):
+                reserved = selected["status"] in ("reserved", "claimed")
+                if is_dealer and reserved and selected.get("claimed_by") == user["id"]:
+                    if st.button("Mark Collected", use_container_width=True):
                         ok, msg = collect_listing(selected["id"], user)
                         if ok:
                             st.session_state.route_info = None
@@ -236,7 +257,7 @@ if map_mode == "Waiting pickups":
         st.markdown("### My jobs today")
         jobs = dealer_active_pickups(user["id"])
         if not jobs:
-            st.caption("No jobs claimed yet. Open a green pin and tap **I will collect this**.")
+            st.caption("No reserved jobs yet. Open a green pin and tap **Accept Pickup**.")
         else:
             for job in jobs:
                 items_txt = "; ".join(

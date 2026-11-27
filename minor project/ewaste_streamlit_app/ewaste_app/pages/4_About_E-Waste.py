@@ -41,11 +41,11 @@ with a:
     st.markdown("**Check a photo** — Usable, repairable, or recycle only.")
     nav_button("Check a device", "ML Classifier", key="about_ml")
 with b:
-    st.markdown("**Give e-waste** — Pin your home or office for pickup.")
-    nav_button("Give e-waste", "Post E-Waste", key="about_post")
+    st.markdown("**Post e-waste** — Tick items, add weight, pin your home or shop.")
+    nav_button("Post e-waste", "Post E-Waste", key="about_post")
 with c:
-    st.markdown("**City map** — Dealers collect; officers monitor hotspots.")
-    nav_button("Open city map", "Live Map", key="about_map")
+    st.markdown("**Pickup map** — Scrap dealers reserve jobs and open directions.")
+    nav_button("Open pickup map", "Live Map", key="about_map")
 
 st.info(
     "**Usable:** reuse or donate.  \n"

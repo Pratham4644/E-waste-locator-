@@ -18,14 +18,16 @@ PUNE_CENTER = [18.5204, 73.8567]
 def listings_for_map(rows: list[dict], viewer: dict | None = None) -> list[dict]:
     """Slim JSON payload for the Leaflet component."""
     viewer_id = (viewer or {}).get("id")
+    is_dealer = (viewer or {}).get("role") == "dealer"
     payload = []
     for row in rows:
+        status = "reserved" if row["status"] == "claimed" else row["status"]
         payload.append({
             "id": row["id"],
             "name": _listing_title(row),
             "lat": float(row["lat"]),
             "lon": float(row["lon"]),
-            "status": row["status"],
+            "status": status,
             "address": row.get("address") or "",
             "total_weight_kg": float(row.get("total_weight_kg") or 0),
             "item_count": int(row.get("item_count") or 0),
@@ -34,8 +36,21 @@ def listings_for_map(rows: list[dict], viewer: dict | None = None) -> list[dict]
             "items": row.get("items") or [],
             "poster_name": row.get("poster_name") or "",
             "mine": bool(viewer_id and row.get("claimed_by") == viewer_id),
+            "can_claim": bool(is_dealer and status == "available"),
         })
     return payload
+
+
+def google_directions_url(dest_lat: float, dest_lon: float, origin: list[float] | None = None) -> str:
+    """Free Google Maps turn-by-turn link (opens in browser / Maps app)."""
+    dest = f"{dest_lat},{dest_lon}"
+    url = (
+        "https://www.google.com/maps/dir/?api=1"
+        f"&destination={dest}&travelmode=driving"
+    )
+    if origin:
+        url += f"&origin={origin[0]},{origin[1]}"
+    return url
 
 
 def _listing_title(row: dict) -> str:

@@ -12,10 +12,15 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = APP_DIR / "data" / "ewaste.db"
 
-CATEGORIES = [
-    "Batteries",
+CHECKLIST_ITEMS = [
     "Laptops",
     "Mobiles",
+    "Wires",
+    "TVs",
+    "Appliances",
+]
+CATEGORIES = CHECKLIST_ITEMS + [
+    "Batteries",
     "Cables",
     "Monitors",
     "Large appliances",
@@ -23,7 +28,7 @@ CATEGORIES = [
 ]
 
 ROLES = ("resident", "dealer", "government")
-STATUSES = ("available", "claimed", "collected")
+STATUSES = ("available", "reserved", "collected")
 
 
 def _now() -> str:
@@ -88,16 +93,26 @@ def init_db() -> None:
                 created_at TEXT NOT NULL,
                 claimed_at TEXT,
                 collected_at TEXT,
+                photo_path TEXT DEFAULT '',
                 FOREIGN KEY (user_id) REFERENCES users(id),
                 FOREIGN KEY (claimed_by) REFERENCES users(id)
             );
             """
         )
         conn.commit()
+        _migrate_schema(conn)
         seed_demo_data(conn)
         ensure_demo_accounts(conn)
     finally:
         conn.close()
+
+
+def _migrate_schema(conn: sqlite3.Connection) -> None:
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(listings)").fetchall()}
+    if "photo_path" not in cols:
+        conn.execute("ALTER TABLE listings ADD COLUMN photo_path TEXT DEFAULT ''")
+    conn.execute("UPDATE listings SET status = 'reserved' WHERE status = 'claimed'")
+    conn.commit()
 
 
 def seed_demo_data(conn: sqlite3.Connection) -> None:
@@ -189,23 +204,39 @@ def listing_stats() -> dict:
         ).fetchall()
     finally:
         conn.close()
-    out = {status: {"n": 0, "kg": 0.0} for status in STATUSES}
+    out = {"available": {"n": 0, "kg": 0.0}, "reserved": {"n": 0, "kg": 0.0}, "collected": {"n": 0, "kg": 0.0}}
     for row in rows:
-        out[row["status"]] = {"n": int(row["n"]), "kg": round(float(row["kg"]), 1)}
+        key = "reserved" if row["status"] in ("claimed", "reserved") else row["status"]
+        if key not in out:
+            continue
+        out[key] = {"n": int(row["n"]), "kg": round(float(row["kg"]), 1)}
     return out
 
 
-def _insert_listing(conn, user_id, name, phone, address, lat, lon, items, status, claimed_by=None):
-    total = round(sum(float(i.get("weight_kg") or 0) for i in items), 2)
+def _insert_listing(
+    conn,
+    user_id,
+    name,
+    phone,
+    address,
+    lat,
+    lon,
+    items,
+    status,
+    claimed_by=None,
+    total_weight_kg=None,
+    photo_path="",
+):
+    total = round(float(total_weight_kg if total_weight_kg is not None else sum(float(i.get("weight_kg") or 0) for i in items)), 2)
     primary = items[0]["category"] if items else "Other"
     conn.execute(
         """INSERT INTO listings
            (user_id, poster_name, poster_phone, address, lat, lon, items_json,
-            total_weight_kg, primary_category, status, claimed_by, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            total_weight_kg, primary_category, status, claimed_by, created_at, photo_path)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             user_id, name, phone or "", address or "", float(lat), float(lon),
-            json.dumps(items), total, primary, status, claimed_by, _now(),
+            json.dumps(items), total, primary, status, claimed_by, _now(), photo_path or "",
         ),
     )
 
@@ -216,7 +247,7 @@ def create_user(username: str, password: str, role: str, name: str, phone: str =
     if not username or not password or not name:
         return None, "Username, password, and name are required."
     if role not in ROLES:
-        return None, "Choose Citizen / Office, Authorised Dealer, or Government Officer."
+        return None, "Choose Seller or Scrap Dealer."
     if len(password) < 4:
         return None, "Password must be at least 4 characters."
     conn = get_conn()
@@ -270,12 +301,35 @@ def listing_from_row(row) -> dict:
     data["items"] = items
     data["item_count"] = sum(int(i.get("quantity") or 1) for i in items)
     data["categories"] = sorted({i.get("category", "Other") for i in items})
+    data["photo_path"] = data.get("photo_path") or ""
+    if data.get("status") == "claimed":
+        data["status"] = "reserved"
     return data
 
 
-def create_listing(user: dict, address: str, lat: float, lon: float, items: list[dict]) -> tuple[dict | None, str | None]:
+def save_listing_photo(listing_id: int, uploaded) -> str:
+    uploads = APP_DIR / "data" / "uploads"
+    uploads.mkdir(parents=True, exist_ok=True)
+    suffix = Path(getattr(uploaded, "name", "") or "").suffix.lower()
+    if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+        suffix = ".jpg"
+    dest = uploads / f"{listing_id}{suffix}"
+    data = uploaded.getvalue() if hasattr(uploaded, "getvalue") else uploaded.read()
+    dest.write_bytes(data)
+    return str(dest.relative_to(APP_DIR)).replace("\\", "/")
+
+
+def create_listing(
+    user: dict,
+    address: str,
+    lat: float,
+    lon: float,
+    items: list[dict],
+    total_weight_kg: float | None = None,
+    photo=None,
+) -> tuple[dict | None, str | None]:
     if not items:
-        return None, "Add at least one item."
+        return None, "Select at least one item type."
     if lat is None or lon is None:
         return None, "Pin your location on the map first."
     conn = get_conn()
@@ -283,10 +337,17 @@ def create_listing(user: dict, address: str, lat: float, lon: float, items: list
         _insert_listing(
             conn, user["id"], user["name"], user.get("phone") or "",
             address, lat, lon, items, "available",
+            total_weight_kg=total_weight_kg,
         )
         conn.commit()
         row = conn.execute("SELECT * FROM listings WHERE id = last_insert_rowid()").fetchone()
-        return listing_from_row(row), None
+        listing = listing_from_row(row)
+        if photo is not None:
+            photo_path = save_listing_photo(listing["id"], photo)
+            conn.execute("UPDATE listings SET photo_path = ? WHERE id = ?", (photo_path, listing["id"]))
+            conn.commit()
+            listing["photo_path"] = photo_path
+        return listing, None
     finally:
         conn.close()
 
@@ -339,11 +400,11 @@ def claim_listing(listing_id: int, dealer: dict) -> tuple[bool, str]:
         if row["status"] != "available":
             return False, "This listing is no longer available."
         conn.execute(
-            "UPDATE listings SET status = 'claimed', claimed_by = ?, claimed_at = ? WHERE id = ?",
+            "UPDATE listings SET status = 'reserved', claimed_by = ?, claimed_at = ? WHERE id = ?",
             (dealer["id"], _now(), listing_id),
         )
         conn.commit()
-        return True, "Pickup claimed. Navigate to the pin, then mark it Collected."
+        return True, "Pickup reserved. Use Get Directions, then mark it Collected when done."
     finally:
         conn.close()
 
@@ -354,20 +415,23 @@ def collect_listing(listing_id: int, dealer: dict) -> tuple[bool, str]:
         row = conn.execute("SELECT * FROM listings WHERE id = ?", (listing_id,)).fetchone()
         if not row:
             return False, "Listing not found."
-        if row["status"] != "claimed" or row["claimed_by"] != dealer["id"]:
-            return False, "You can only collect pickups you claimed."
+        if row["status"] not in ("reserved", "claimed") or row["claimed_by"] != dealer["id"]:
+            return False, "You can only collect pickups you reserved."
         conn.execute(
             "UPDATE listings SET status = 'collected', collected_at = ? WHERE id = ?",
             (_now(), listing_id),
         )
         conn.commit()
-        return True, "Marked as collected. Great pickup."
+        return True, "Marked as collected. This pin is now hidden from the public map."
     finally:
         conn.close()
 
 
 def dealer_active_pickups(dealer_id: int) -> list[dict]:
-    return list_listings(status="claimed", claimed_by=dealer_id)
+    reserved = list_listings(status="reserved", claimed_by=dealer_id)
+    legacy = list_listings(status="claimed", claimed_by=dealer_id)
+    seen = {row["id"] for row in reserved}
+    return reserved + [row for row in legacy if row["id"] not in seen]
 
 
 def resident_listings(user_id: int) -> list[dict]:
