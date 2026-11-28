@@ -261,6 +261,12 @@ button[data-baseweb="tab"] {
     font-size: 12px; font-weight: 700; margin-right: 8px;
 }
 .help-line { font-size: 12px; color: var(--muted); margin-top: 12px; }
+.sn-event {
+    border-left: 3px solid var(--navy); padding: 8px 12px; margin: 0 0 10px 8px;
+    background: #f7fafc; border-radius: 0 10px 10px 0;
+}
+.sn-event .when { font-size: 12px; color: var(--muted); }
+.sn-event h4 { margin: 2px 0 4px; color: var(--navy); font-size: 14px; }
 .session-bar {
     background: #fff; border: 1px solid var(--line); border-radius: 10px;
     padding: 10px 14px; margin-bottom: 14px; color: var(--ink); font-size: 14px;
@@ -321,6 +327,8 @@ def init_session_state():
         "selected_listing_id": None,
         "route_info": None,
         "post_items": [{"category": "Mobiles", "description": "", "quantity": 1, "weight_kg": 0.5}],
+        "sn_query": "",
+        "sn_looked_up": None,
     }
     for key, val in defaults.items():
         if key not in st.session_state:
@@ -647,6 +655,28 @@ def render_ml_classifier_page(model):
             <div class="bar-pct">{conf['Trash']*100:.1f}%</div></div></div>""",
             unsafe_allow_html=True,
         )
+        attach_sn = st.text_input(
+            "Save this result against a serial number (optional)",
+            value=st.session_state.get("sn_query", ""),
+            key="sn_attach_photo",
+            placeholder="e.g. SN358791246",
+        )
+        if st.button("Save photo result to SN", key="save_photo_sn", use_container_width=True):
+            from shared.sn_registry import add_device_record
+
+            user = st.session_state.get("user") or {}
+            _, err = add_device_record(
+                attach_sn,
+                "Photo check",
+                condition=top_cond,
+                note=f"Classifier confidence saved from Check a device. {MEANINGS[top_cond]}",
+                recorded_by=user.get("name") or "Guest",
+            )
+            if err:
+                st.error(err)
+            else:
+                st.session_state["sn_query"] = attach_sn.strip()
+                st.success(f"Saved {top_cond} against {attach_sn.strip().upper()}. Open Serial number to see the full record.")
         if top_cond == "Trash":
             st.warning("This device should be **recycled**. Publish a pickup or take it to a registered centre.")
             nav_button("Give for pickup", "Post E-Waste", key="trash_to_map")
